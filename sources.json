@@ -1,0 +1,53 @@
+{
+  "max_ipv4_prefix": 24,
+  "max_ipv6_prefix": 48,
+  "min_healthy_sources": 4,
+  "min_total_ipv4": 10000,
+  "protected_ipv4": [
+    "1.1.1.1/32",
+    "1.0.0.1/32",
+    "8.8.8.8/32",
+    "8.8.4.4/32",
+    "223.5.5.5/32",
+    "223.6.6.6/32",
+    "119.29.29.29/32",
+    "114.114.114.114/32"
+  ],
+  "sources": [
+    {
+      "name": "littlejake_ip_blacklist",
+      "url": "https://raw.githubusercontent.com/LittleJake/ip-blacklist/main/all_blacklist.txt",
+      "description": "6h aggregated multi-source blacklist"
+    },
+    {
+      "name": "stamparm_ipsum_l3",
+      "url": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt",
+      "description": "Daily threat feed (confirmed by >= 3 lists)"
+    },
+    {
+      "name": "cins_badguys",
+      "url": "https://cinsscore.com/list/ci-badguys.txt",
+      "description": "CINS Army active malicious IPs"
+    },
+    {
+      "name": "ustc_blackip",
+      "url": "https://blackip.ustc.edu.cn/list.php?txt",
+      "description": "USTC real-world campus attack & scanner feed (IPv4/IPv6)"
+    },
+    {
+      "name": "blocklist_de_ssh",
+      "url": "https://lists.blocklist.de/lists/ssh.txt",
+      "description": "Blocklist.de SSH brute-force attacks (48h)"
+    },
+    {
+      "name": "emerging_threats_compromised",
+      "url": "https://rules.emergingthreats.net/blockrules/compromised-ips.txt",
+      "description": "Proofpoint Emerging Threats compromised IPs"
+    },
+    {
+      "name": "feodo_tracker_recommended",
+      "url": "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt",
+      "description": "Abuse.ch Feodo Tracker botnet C2 IPs"
+    }
+  ]
+}

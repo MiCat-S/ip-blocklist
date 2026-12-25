@@ -1,0 +1,67 @@
+{
+  "updated_at": "2026-12-25T16:23:20Z",
+  "healthy_sources": 7,
+  "total_sources": 7,
+  "ipv4_intervals": 45596,
+  "ipv6_intervals": 875,
+  "broadest_ipv4_prefix": 24,
+  "broadest_ipv6_prefix": 48,
+  "sources": [
+    {
+      "name": "littlejake_ip_blacklist",
+      "url": "https://raw.githubusercontent.com/LittleJake/ip-blacklist/main/all_blacklist.txt",
+      "status": "ok",
+      "ipv4_count": 42061,
+      "ipv6_count": 871,
+      "skipped": 2475
+    },
+    {
+      "name": "stamparm_ipsum_l3",
+      "url": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt",
+      "status": "ok",
+      "ipv4_count": 20013,
+      "ipv6_count": 0,
+      "skipped": 0
+    },
+    {
+      "name": "cins_badguys",
+      "url": "https://cinsscore.com/list/ci-badguys.txt",
+      "status": "ok",
+      "ipv4_count": 15000,
+      "ipv6_count": 0,
+      "skipped": 0
+    },
+    {
+      "name": "ustc_blackip",
+      "url": "https://blackip.ustc.edu.cn/list.php?txt",
+      "status": "ok",
+      "ipv4_count": 12812,
+      "ipv6_count": 116,
+      "skipped": 2481
+    },
+    {
+      "name": "blocklist_de_ssh",
+      "url": "https://lists.blocklist.de/lists/ssh.txt",
+      "status": "ok",
+      "ipv4_count": 5366,
+      "ipv6_count": 3,
+      "skipped": 0
+    },
+    {
+      "name": "emerging_threats_compromised",
+      "url": "https://rules.emergingthreats.net/blockrules/compromised-ips.txt",
+      "status": "ok",
+      "ipv4_count": 1884,
+      "ipv6_count": 0,
+      "skipped": 0
+    },
+    {
+      "name": "feodo_tracker_recommended",
+      "url": "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt",
+      "status": "ok",
+      "ipv4_count": 1,
+      "ipv6_count": 0,
+      "skipped": 0
+    }
+  ]
+}
