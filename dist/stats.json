@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-25T16:23:20Z",
+  "updated_at": "2026-12-25T16:24:02Z",
   "healthy_sources": 7,
   "total_sources": 7,
-  "ipv4_intervals": 45596,
-  "ipv6_intervals": 875,
+  "ipv4_intervals": 45595,
+  "ipv6_intervals": 872,
   "broadest_ipv4_prefix": 24,
   "broadest_ipv6_prefix": 48,
   "sources": [
@@ -35,9 +35,9 @@
       "name": "ustc_blackip",
       "url": "https://blackip.ustc.edu.cn/list.php?txt",
       "status": "ok",
-      "ipv4_count": 12812,
-      "ipv6_count": 116,
-      "skipped": 2481
+      "ipv4_count": 12809,
+      "ipv6_count": 113,
+      "skipped": 2485
     },
     {
       "name": "blocklist_de_ssh",
