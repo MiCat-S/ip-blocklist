@@ -1,18 +1,18 @@
 {
-  "updated_at": "2026-12-28T06:31:55Z",
+  "updated_at": "2026-12-28T22:28:05Z",
   "healthy_sources": 7,
   "total_sources": 7,
-  "ipv4_intervals": 43018,
-  "ipv6_intervals": 728,
-  "broadest_ipv4_prefix": 24,
+  "ipv4_intervals": 45145,
+  "ipv6_intervals": 736,
+  "broadest_ipv4_prefix": 23,
   "broadest_ipv6_prefix": 48,
   "sources": [
     {
       "name": "littlejake_ip_blacklist",
       "url": "https://raw.githubusercontent.com/LittleJake/ip-blacklist/main/all_blacklist.txt",
       "status": "ok",
-      "ipv4_count": 40480,
-      "ipv6_count": 727,
+      "ipv4_count": 41183,
+      "ipv6_count": 732,
       "skipped": 2474
     },
     {
@@ -35,23 +35,23 @@
       "name": "ustc_blackip",
       "url": "https://blackip.ustc.edu.cn/list.php?txt",
       "status": "ok",
-      "ipv4_count": 12080,
-      "ipv6_count": 119,
-      "skipped": 2482
+      "ipv4_count": 12246,
+      "ipv6_count": 115,
+      "skipped": 2484
     },
     {
       "name": "blocklist_de_ssh",
       "url": "https://lists.blocklist.de/lists/ssh.txt",
       "status": "ok",
-      "ipv4_count": 5547,
-      "ipv6_count": 12,
+      "ipv4_count": 5618,
+      "ipv6_count": 11,
       "skipped": 0
     },
     {
       "name": "emerging_threats_compromised",
       "url": "https://rules.emergingthreats.net/blockrules/compromised-ips.txt",
       "status": "ok",
-      "ipv4_count": 1884,
+      "ipv4_count": 1865,
       "ipv6_count": 0,
       "skipped": 0
     },
