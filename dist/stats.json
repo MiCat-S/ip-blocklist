@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-29T15:07:27Z",
+  "updated_at": "2026-12-29T19:58:19Z",
   "healthy_sources": 12,
   "total_sources": 12,
-  "ipv4_intervals": 813374,
-  "ipv6_intervals": 6167,
+  "ipv4_intervals": 818245,
+  "ipv6_intervals": 6310,
   "broadest_ipv4_prefix": 21,
   "broadest_ipv6_prefix": 46,
   "sources": [
@@ -35,15 +35,15 @@
       "name": "ustc_blackip",
       "url": "https://blackip.ustc.edu.cn/list.php?txt",
       "status": "ok",
-      "ipv4_count": 11849,
-      "ipv6_count": 170,
+      "ipv4_count": 12085,
+      "ipv6_count": 305,
       "skipped": 2484
     },
     {
       "name": "blocklist_de_ssh",
       "url": "https://lists.blocklist.de/lists/ssh.txt",
       "status": "ok",
-      "ipv4_count": 5816,
+      "ipv4_count": 5769,
       "ipv6_count": 4,
       "skipped": 0
     },
@@ -73,7 +73,7 @@
         "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ae.txt"
       ],
       "status": "ok",
-      "ipv4_count": 954233,
+      "ipv4_count": 959090,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -81,7 +81,7 @@
       "name": "jamesbrine_portscan",
       "url": "https://jamesbrine.com.au/csv",
       "status": "ok",
-      "ipv4_count": 60110,
+      "ipv4_count": 60787,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -89,7 +89,7 @@
       "name": "borestad_abuseipdb_7d",
       "url": "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-7d.ipv4",
       "status": "ok",
-      "ipv4_count": 132556,
+      "ipv4_count": 133357,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -108,8 +108,8 @@
       "name": "ip_db",
       "url": "https://ip-db.com/datasets/ip-db-blocklist.txt",
       "status": "ok",
-      "ipv4_count": 44534,
-      "ipv6_count": 23,
+      "ipv4_count": 44575,
+      "ipv6_count": 24,
       "skipped": 0
     }
   ]
