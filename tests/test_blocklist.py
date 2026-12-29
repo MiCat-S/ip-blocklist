@@ -55,38 +55,68 @@ class LoaderTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 loader.read_snapshot(source)
 
-    def test_deltas_at_both_ends_and_between_runs(self):
-        before = array("I", [1, 2, 4, 6, 7, 8])
-        after = array("I", [2, 3, 4, 7, 9])
-        self.assertEqual(list(loader.difference(after, before)), [3, 9])
-        self.assertEqual(list(loader.difference(before, after)), [1, 6, 8])
-        self.assertEqual(list(loader.difference(after, after)), [])
+    def test_local_exemptions_limit_protocol_family_and_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            allow, ports = Path(tmp) / "allow", Path(tmp) / "ports"
+            allow.write_text("127.0.0.0/8\n192.0.2.1 # admin\n")
+            ports.write_text("4 443 8443 443\n6 443\n")
+            with patch.object(loader, "ALLOW", allow), patch.object(loader, "PORTS", ports):
+                self.assertEqual(loader.local_config(), (
+                    ["127.0.0.0/8", "192.0.2.1/32"], {4: [443, 8443], 6: [443]}))
+                ports.write_text("4 65536\n")
+                with self.assertRaises(ValueError):
+                    loader.local_config()
+        rules = loader.rules(4, "a", "2026-12-29T15:00:00Z", [443, 8443])
+        self.assertIn("--ctdir REPLY", rules[0])
+        for rule, proto in zip(rules[1:3], ("tcp", "udp")):
+            self.assertIn(f"-p {proto} -m addrtype --dst-type LOCAL", rule)
+            self.assertIn("--dports 443,8443 -j RETURN", rule)
+        self.assertIn("ti_allow4_a src -j RETURN", rules[3])
+        self.assertIn("ti_addr4_a src -j DROP", rules[4])
+        self.assertIn("ti_net4_a src -j DROP", rules[5])
+        self.assertEqual(len(loader.rules(6, "a", "t", list(range(1, 17)))), 6)
 
-    def test_live_delta_and_reply_rule_commit_together(self):
-        old = loader.Snapshot("2026-12-29T15:00:00Z", array("I", [1, 3]), [], [], 2)
-        new = loader.Snapshot("2026-12-29T15:30:00Z", array("I", [2, 3]), [], [], 2)
-        chains = ('table inet other {\n\tchain prerouting {\n\t}\n}\n'
-                  'table inet threat_intel {\n\tchain prerouting {\n'
-                  f'\t\tcomment "threat_intel hosts4_b {old.updated}"\n\t}}\n}}\n')
-        with patch.object(loader.subprocess, "check_output", return_value=chains), \
-             patch.object(loader, "nft") as run:
-            self.assertEqual(loader.apply(new, old, ["127.0.0.0/8"]), "delta +1 -1")
-        self.assertEqual(run.call_count, 2)
-        batch = run.call_args.args[0]
-        self.assertIn("delete element inet threat_intel hosts4_b { 0.0.0.1 }", batch)
-        self.assertIn("add element inet threat_intel hosts4_b { 0.0.0.2 }", batch)
-        self.assertIn("priority -199", batch)
-        self.assertLess(batch.index("ct direction reply return"), batch.index("counter drop"))
-        self.assertLess(batch.index("@allow_ipv4 return"), batch.index("counter drop"))
-        self.assertIn(f"hosts4_b {new.updated}", batch)
-        self.assertNotIn("delete set", batch)
-
-    def test_failed_staging_only_removes_the_unreferenced_set(self):
+    def test_refresh_checks_port_changes_and_same_size_allowlist_changes(self):
         snapshot = loader.Snapshot("2026-12-29T15:00:00Z", array("I", [1]), [], [], 1)
-        active = 'chain prerouting {\ncomment "threat_intel hosts4_a 2026-12-29T14:00:00Z"\n}'
-        with patch.object(loader, "metadata", side_effect=[active, ""]), \
-             patch.object(loader, "nft", side_effect=[None, None, RuntimeError("full"), None]) as run:
-            with self.assertRaisesRegex(RuntimeError, "full"):
-                loader.apply(snapshot, None, ["127.0.0.0/8"])
-        self.assertEqual(run.call_args.args[0], "delete set inet threat_intel hosts4_b")
-        self.assertFalse(any("flush chain" in call.args[0] for call in run.call_args_list))
+        data = loader.datasets(snapshot, ["192.0.2.1/32"])[4]
+        names = {f"ti_{key}_a" for key in data}
+        chain = loader.Chain("a", loader.rules(4, "a", snapshot.updated, [443]), True)
+        counts = {f"ti_{key}_a": len(spec[0]) for key, spec in data.items()}
+        with patch.object(loader, "entries", side_effect=counts.__getitem__), \
+             patch.object(loader, "run", return_value="add ti_allow4_a 192.0.2.1") as saved:
+            self.assertTrue(loader.matches(chain, 4, snapshot, data, [443], names))
+            self.assertFalse(loader.matches(chain, 4, snapshot, data, [8443], names))
+            saved.return_value = "add ti_allow4_a 192.0.2.2"
+            self.assertFalse(loader.matches(chain, 4, snapshot, data, [443], names))
+
+    def test_switch_only_replaces_the_owned_chain(self):
+        before = loader.Chain("a", [], True)
+        after = loader.Chain("b", loader.rules(6, "b", "t", []), True)
+        with patch.object(loader, "run") as run:
+            loader.switch(6, before, after)
+        self.assertEqual(run.call_args.args, ("ip6tables-restore", "--wait", "10", "--noflush"))
+        batch = run.call_args.kwargs["data"]
+        self.assertIn("-F TI_BLOCKLIST\n", batch)
+        self.assertIn("ti_net6_b src -j DROP", batch)
+        self.assertNotIn("PREROUTING", batch)
+        self.assertNotIn("ti_allow4", batch)
+        self.assertTrue(batch.endswith("COMMIT\n"))
+
+    def test_failed_ipv6_switch_restores_previous_ipv4_and_discards_new_sets(self):
+        snapshot = loader.Snapshot("2026-12-29T15:00:00Z", array("I", [1]), [], [], 1)
+        old = loader.Chain("a", [], True)
+        staged = ["ti_allow4_b", "ti_addr4_b", "ti_net4_b", "ti_net6_b"]
+        with patch.object(loader, "current_chain", return_value=old), \
+             patch.object(loader, "load_set"), \
+             patch.object(loader, "run", side_effect=["", "\n".join(staged), "", "", "", ""]) as run, \
+             patch.object(loader, "switch", side_effect=[None, RuntimeError("reject IPv6"), None]) as switch:
+            with self.assertRaisesRegex(RuntimeError, "reject IPv6"):
+                loader.apply(snapshot, ["127.0.0.0/8"], {4: [], 6: []})
+        self.assertEqual([c.args[0] for c in switch.call_args_list], [4, 6, 4])
+        self.assertEqual(switch.call_args.args[2], old)
+        self.assertEqual([c.args[2] for c in run.call_args_list if c.args[1] == "destroy"], staged)
+
+    def test_existing_unrelated_chain_is_not_replaced(self):
+        with patch.object(loader, "run", return_value="-N TI_BLOCKLIST\n-A TI_BLOCKLIST -j DROP\n"):
+            with self.assertRaisesRegex(RuntimeError, "foreign"):
+                loader.current_chain(4)

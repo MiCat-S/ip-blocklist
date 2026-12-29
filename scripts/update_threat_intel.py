@@ -1,11 +1,12 @@
 #!/usr/bin/python3
-"""Load the repository's combined list into nftables with bounded userspace memory."""
+"""Apply the combined blocklist with ipset and dedicated iptables chains."""
 
 import argparse
 import fcntl
 import ipaddress
 import os
 import re
+import shlex
 import socket
 import subprocess
 import tempfile
@@ -16,8 +17,9 @@ from pathlib import Path
 BASE = "https://raw.githubusercontent.com/MiCat-S/ip-blocklist"
 CACHE = Path("/etc/threat-intel.list")
 ALLOW = Path("/etc/threat-intel-allow.txt")
-NFT = "/usr/sbin/nft"
-TABLE = "inet threat_intel"
+PORTS = Path("/etc/threat-intel-ports.txt")
+CHAIN = "TI_BLOCKLIST"
+TOOLS = {4: "iptables", 6: "ip6tables"}
 BATCH = 8000
 HOST_CAPACITY = 1_500_000
 
@@ -73,130 +75,200 @@ def read_snapshot(path):
     return Snapshot(updated, hosts, ranges, ipv6, v4_count)
 
 
-def difference(left, right):
-    """Set difference of two sorted arrays, without a Python set per address."""
-    other = iter(right)
-    current = next(other, None)
-    for address in left:
-        while current is not None and current < address:
-            current = next(other, None)
-        if current != address:
-            yield address
+def local_config():
+    allow = []
+    for line in ALLOW.read_text().splitlines():
+        entry = line.partition("#")[0].strip()
+        if entry:
+            allow.append(str(ipaddress.IPv4Network(entry)))
+    if not allow:
+        raise ValueError("empty local allowlist")
+    ports = {4: set(), 6: set()}
+    if PORTS.exists():
+        for line in PORTS.read_text().splitlines():
+            fields = line.partition("#")[0].split()
+            if not fields:
+                continue
+            if fields[0] not in ("4", "6") or len(fields) < 2:
+                raise ValueError(f"expected address family and service ports: {line}")
+            for token in fields[1:]:
+                port = int(token)
+                if not 1 <= port <= 65535:
+                    raise ValueError(f"invalid service port: {port}")
+                ports[int(fields[0])].add(port)
+    return sorted(set(allow)), {k: sorted(v) for k, v in ports.items()}
 
 
-def nft(script):
-    result = subprocess.run([NFT, "-f", "-"], input=script + "\n", text=True, stderr=subprocess.PIPE)
+def run(*args, data=None):
+    result = subprocess.run(args, input=data, capture_output=True, text=True)
     if result.returncode:
-        raise RuntimeError(result.stderr[:600])
+        raise RuntimeError(f"{' '.join(args)}: {result.stderr[:500]}")
+    return result.stdout
 
 
-def host_command(op, name, values):
-    ips = (socket.inet_ntoa(i.to_bytes(4, "big")) for i in values)
-    return f"{op} element {TABLE} {name} {{ " + ", ".join(ips) + " }"
+def entries(name):
+    header = run("ipset", "list", name, "-terse")
+    return int(re.search(r"^Number of entries: (\d+)", header, re.M)[1])
 
 
-def replace_intervals(name, family, entries):
-    commands = [
-        f"add set {TABLE} {name} {{ type {family}; flags interval; }}",
-        f"flush set {TABLE} {name}",
-    ]
-    if entries:
-        commands.append(f"add element {TABLE} {name} {{ " + ", ".join(entries) + " }")
-    return commands
+def load_set(name, values, kind, family, buckets, capacity):
+    run("ipset", "create", name, kind, "family", family,
+        "hashsize", str(buckets), "maxelem", str(max(capacity, len(values))))
+    for i in range(0, len(values), BATCH):
+        batch = values[i:i + BATCH]
+        if kind == "hash:ip":
+            batch = (socket.inet_ntoa(addr.to_bytes(4, "big")) for addr in batch)
+        run("ipset", "restore", data="".join(f"add {name} {addr}\n" for addr in batch))
+    if entries(name) != len(values):
+        raise RuntimeError(f"incomplete ipset {name}")
 
 
-def metadata(objects):
-    # Older nft versions fetch every element even for "nft -t list table".
-    # Listing all chains or terse sets only asks for their definitions.
-    output = subprocess.check_output([NFT, "-t", "list", objects, "inet"], text=True)
-    return output.partition(f"table {TABLE} {{")[2].partition("\n}")[0]
+def rules(family, slot, updated, ports):
+    # mangle PREROUTING follows conntrack but precedes DNAT. Exempt only
+    # the published local destination ports, never the client's other traffic.
+    prefix = f"-A {CHAIN} "
+    lines = [prefix + f"-m conntrack --ctdir REPLY -m comment --comment ti-{updated} -j RETURN"]
+    for i in range(0, len(ports), 15):
+        group = ",".join(map(str, ports[i:i + 15]))
+        for proto in ("tcp", "udp"):
+            lines.append(prefix + f"-p {proto} -m addrtype --dst-type LOCAL "
+                         f"-m multiport --dports {group} -j RETURN")
+    if family == 4:
+        lines.append(prefix + f"-m set --match-set ti_allow4_{slot} src -j RETURN")
+        lines.append(prefix + f"-m set --match-set ti_addr4_{slot} src -j DROP")
+    lines.append(prefix + f"-m set --match-set ti_net{family}_{slot} src -j DROP")
+    return lines
 
 
-def apply(snapshot, old, allow):
-    nft(f"add table {TABLE}")
-    chains = metadata("chains")
-    active = re.search(r'comment "threat_intel (hosts4_[ab]) ([^"]+)"', chains)
-    previous = active[1] if active else None
-    commands = []
-    use_delta = old is not None and active and old.updated == active[2]
-    if use_delta and old == snapshot:
-        # Keep packet counters when the upstream list has not changed.
-        nft("\n".join(replace_intervals("allow_ipv4", "ipv4_addr", allow)))
-        return "unchanged"
-    if use_delta:
-        adds = array("I", difference(snapshot.hosts, old.hosts))
-        deletes = array("I", difference(old.hosts, snapshot.hosts))
-        use_delta = len(adds) + len(deletes) <= BATCH and len(snapshot.hosts) <= HOST_CAPACITY
-    if use_delta:
-        name = previous
-        if deletes:
-            commands.append(host_command("delete", name, deletes))
-        if adds:
-            commands.append(host_command("add", name, adds))
-        mode = f"delta +{len(adds)} -{len(deletes)}"
+@dataclass
+class Chain:
+    slot: str
+    lines: list[str]
+    linked: bool
+
+
+def current_chain(family):
+    lines = run(TOOLS[family], "-w", "10", "-t", "mangle", "-S").splitlines()
+    if f"-N {CHAIN}" not in lines:
+        return Chain("", [], False)
+    owned = [line for line in lines if line.startswith(f"-A {CHAIN} ")]
+    match = re.search(rf"--match-set ti_net{family}_([ab]) src", "\n".join(owned))
+    if not match:
+        raise RuntimeError(f"refusing to replace foreign chain {CHAIN}")
+    return Chain(match[1], owned, f"-A PREROUTING -j {CHAIN}" in lines)
+
+
+def switch(family, before, after):
+    if not before.slot and not after.slot:
+        return
+    lines = ["*mangle"]
+    if not before.slot:
+        lines.append(f":{CHAIN} - [0:0]")
+    if before.linked and not after.linked:
+        lines.append(f"-D PREROUTING -j {CHAIN}")
+    if before.slot:
+        lines.append(f"-F {CHAIN}")
+    if after.slot:
+        lines.extend(after.lines)
+        if not before.linked and after.linked:
+            lines.append(f"-I PREROUTING 1 -j {CHAIN}")
     else:
-        # Build an unreferenced hash set first. Even an interrupted load leaves
-        # the previous chain active. Remove any unfinished set from a prior run.
-        name = "hosts4_b" if previous == "hosts4_a" else "hosts4_a"
-        if f"set {name} {{" in metadata("sets"):
-            nft(f"delete set {TABLE} {name}")
-        capacity = max(HOST_CAPACITY, len(snapshot.hosts))
-        nft(f"create set {TABLE} {name} {{ type ipv4_addr; size {capacity}; }}")
-        mode = "rebuild"
+        lines.append(f"-X {CHAIN}")
+    lines.append("COMMIT")
+    run(TOOLS[family] + "-restore", "--wait", "10", "--noflush", data="\n".join(lines) + "\n")
 
+
+def datasets(snapshot, allow):
+    return {
+        4: {"allow4": (allow, "hash:net", "inet", 64, 4096),
+            "addr4": (snapshot.hosts, "hash:ip", "inet", 1048576, HOST_CAPACITY),
+            "net4": (snapshot.ranges, "hash:net", "inet", 16384, 65536)},
+        6: {"net6": (snapshot.ipv6, "hash:net", "inet6", 8192, 65536)},
+    }
+
+
+def matches(chain, family, snapshot, sets, ports, names):
+    if not chain.linked:
+        return False
+    desired = rules(family, chain.slot, snapshot.updated, ports)
+    if list(map(shlex.split, chain.lines)) != list(map(shlex.split, desired)):
+        return False
+    for key, (values, *_) in sets.items():
+        name = f"ti_{key}_{chain.slot}"
+        if name not in names or entries(name) != len(values):
+            return False
+        if key == "allow4":
+            saved = run("ipset", "save", name).splitlines()
+            if sorted(str(ipaddress.IPv4Network(x.split()[2])) for x in saved if x.startswith("add ")) != values:
+                return False
+    return True
+
+
+def apply(snapshot, allow, ports):
+    # Build the next generation without touching the active sets. One restore
+    # per family switches all of its lookups together, even across /31 changes.
+    old = {f: current_chain(f) for f in TOOLS}
+    names = set(run("ipset", "list", "-name").splitlines())
+    pending = {}
+    staged = []
+    activated = []
+    data = datasets(snapshot, allow)
     try:
-        if not use_delta:
-            for offset in range(0, len(snapshot.hosts), BATCH):
-                nft(host_command("add", name, snapshot.hosts[offset:offset + BATCH]))
-        commands.extend(replace_intervals("allow_ipv4", "ipv4_addr", allow))
-        if not use_delta or old.ranges != snapshot.ranges:
-            commands.extend(replace_intervals("blocked_ipv4", "ipv4_addr", snapshot.ranges))
-        if not use_delta or old.ipv6 != snapshot.ipv6:
-            commands.extend(replace_intervals("blocked_ipv6", "ipv6_addr", snapshot.ipv6))
-        chain = f"{TABLE} prerouting"
-        if "chain prerouting {" in chains:
-            # Re-adding an existing chain leaves the old comment unchanged.
-            commands.extend([f"flush chain {chain}", f"delete chain {chain}"])
-        # Conntrack runs at -200. A listed address may also serve updates or
-        # other outbound requests, so exempt replies only, never new traffic.
-        commands.extend([
-            f"add chain {chain} {{ type filter hook prerouting priority -199; "
-            f'policy accept; comment "threat_intel {name} {snapshot.updated}"; }}',
-            f"add rule {chain} ct direction reply return",
-            f"add rule {chain} ip saddr @allow_ipv4 return",
-            f"add rule {chain} ip saddr @{name} counter drop",
-            f"add rule {chain} ip saddr @blocked_ipv4 counter drop",
-            f"add rule {chain} ip6 saddr @blocked_ipv6 counter drop",
-        ])
-        if previous and not use_delta:
-            commands.append(f"delete set {TABLE} {previous}")
-        # All changes to live rules, including incremental edits, commit together.
-        nft("\n".join(commands))
+        for family, sets in data.items():
+            current = old[family]
+            if matches(current, family, snapshot, sets, ports[family], names):
+                continue
+            slot = "b" if current.slot == "a" else "a"
+            for key, spec in sets.items():
+                name = f"ti_{key}_{slot}"
+                if name in names:
+                    run("ipset", "destroy", name)
+                staged.append(name)
+                load_set(name, *spec)
+            pending[family] = Chain(slot, rules(family, slot, snapshot.updated, ports[family]), True)
+        for family, new in pending.items():
+            switch(family, old[family], new)
+            activated.append(family)
     except Exception:
-        if not use_delta:
-            nft(f"delete set {TABLE} {name}")
+        for family in reversed(activated):
+            switch(family, pending[family], old[family])
+        present = set(run("ipset", "list", "-name").splitlines())
+        for name in staged:
+            if name in present:
+                run("ipset", "destroy", name)
         raise
-    return mode
+    for family in activated:
+        if old[family].slot:
+            for key in data[family]:
+                run("ipset", "destroy", f"ti_{key}_{old[family].slot}")
+    return "replaced" if activated else "unchanged"
+
+
+def remove():
+    for family in TOOLS:
+        switch(family, current_chain(family), Chain("", [], False))
+    for name in run("ipset", "list", "-name").splitlines():
+        if re.fullmatch(r"ti_(allow4|addr4|net4|net6)_[ab]", name):
+            run("ipset", "destroy", name)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--restore", action="store_true", help="load the last local copy without network access")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--restore", action="store_true", help="load the last local copy without network access")
+    mode.add_argument("--remove", action="store_true", help="detach the blocklist and remove its sets")
     parser.add_argument("--revision", default="main", help="GitHub revision to load")
     args = parser.parse_args()
     os.umask(0o077)
     with open("/run/threat-intel.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        allow = []
-        for line in ALLOW.read_text().splitlines():
-            entry = line.partition("#")[0].strip()
-            if entry:
-                allow.append(str(ipaddress.IPv4Network(entry)))
-        if not allow:
-            raise ValueError("empty local allowlist")
+        if args.remove:
+            remove()
+            return
+        allow, ports = local_config()
         if args.restore:
             snapshot = read_snapshot(CACHE)
-            mode = apply(snapshot, None, allow)
+            action = apply(snapshot, allow, ports)
         else:
             with tempfile.TemporaryDirectory(dir=CACHE.parent) as tmp:
                 source = Path(tmp) / "blocklist.txt"
@@ -205,13 +277,17 @@ def main():
                     "--retry", "2", f"{BASE}/{args.revision}/dist/blocklist-all.txt", "-o", str(source)
                 ], check=True)
                 snapshot = read_snapshot(source)
-                old = read_snapshot(CACHE) if CACHE.exists() else None
-                if old and snapshot.updated < old.updated:
-                    raise ValueError(f"stale feed {snapshot.updated}, keeping {old.updated}")
-                mode = apply(snapshot, old, allow)
+                if CACHE.exists():
+                    with CACHE.open(encoding="ascii") as cached:
+                        cached.readline()
+                        previous = cached.readline().strip().removeprefix("# Updated: ")
+                    if snapshot.updated < previous:
+                        raise ValueError(f"stale feed {snapshot.updated}, keeping {previous}")
+                action = apply(snapshot, allow, ports)
                 source.replace(CACHE)
-        print(f"OK: {snapshot.updated} {mode} v4={snapshot.v4_count} v6={len(snapshot.ipv6)} "
-              f"hosts={len(snapshot.hosts)} ranges={len(snapshot.ranges)} allow={len(allow)}")
+        print(f"OK: {snapshot.updated} {action} v4={snapshot.v4_count} v6={len(snapshot.ipv6)} "
+              f"hosts={len(snapshot.hosts)} ranges={len(snapshot.ranges)} allow={len(allow)} "
+              f"ports4={len(ports[4])} ports6={len(ports[6])}")
 
 
 if __name__ == "__main__":

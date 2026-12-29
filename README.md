@@ -30,16 +30,32 @@ GitHub Actions 每 6 小时尝试聚合 12 个公开来源。输出按 IP 地址
 - 同一个源的分卷全部下载成功后才计为一个来源。至少 4 个来源可用且合并后至少有 500,000 条 IPv4 记录才会发布，否则保留上一次结果。每个来源的状态、条数和生成时间见[统计文件](https://raw.githubusercontent.com/MiCat-S/ip-blocklist/main/dist/stats.json)。
 - 可单独下载 [IPv4](https://raw.githubusercontent.com/MiCat-S/ip-blocklist/main/dist/blocklist-ipv4.txt) 或 [IPv6](https://raw.githubusercontent.com/MiCat-S/ip-blocklist/main/dist/blocklist-ipv6.txt)。统计数字按 CIDR 条数计算，单条网段可覆盖多个地址。
 
-## Linux 上的低内存加载方式
+## Linux 上使用 ipset
 
-[scripts/update_threat_intel.py](scripts/update_threat_intel.py) 需要 root、Python 3.10 或更高版本、curl 和 nftables。它管理独立的 `inet threat_intel` 表，在 `prerouting` 阶段、连接跟踪之后按来源地址过滤，包括转发流量。已识别为回复方向的数据包跳过本表。这样即便某个下载站的 IP 上榜，服务器主动请求的回包仍可通过，来自该 IP 的新连接仍会被检查。
+[scripts/update_threat_intel.py](scripts/update_threat_intel.py) 需要 root、Python 3.10 或更高版本、curl、ipset、iptables 和 ip6tables（含对应的 restore 命令）。内核需支持 ipset 的 `hash:ip`、`hash:net` 以及 iptables 的 set 匹配。
 
-1. 先在服务器准备 `/etc/threat-intel-allow.txt`，每行一个 IPv4 或 IPv4 CIDR，可用 `#` 注释。该名单仅跳过本表的检查。请自行维护管理出口和业务对端，仓库不收集本地白名单。IPv6 没有本地豁免规则。
-2. 执行 `sudo python3 scripts/update_threat_intel.py`。也可以用 `--revision` 指定仓库提交。首次加载将 IPv4 单地址和 `/31` 中的两个地址写入哈希集合，其余 IPv4 网段和 IPv6 单独放在区间集合中。
-3. 后续执行同一命令刷新。每次下载合并文件，核对时间和条数。单地址变动在 8,000 条以内且容量足够时，仅增删变动项。变动较大时分块构建新集合，完成后一次切换规则，期间需要短暂容纳新旧两份单地址集合。下载或加载失败时旧规则继续生效。
-4. 首次成功后，开机可执行 `sudo python3 scripts/update_threat_intel.py --restore`，直接从 `/etc/threat-intel.list` 恢复，无需访问网络。
+脚本在 IPv4 和 IPv6 的 `mangle` 表里各维护一条 `TI_BLOCKLIST` 链，从 `PREROUTING` 进入。它在连接跟踪之后、目标地址转换（DNAT）之前检查来源，覆盖本机接收和转发的流量。服务器主动连接的回包会跳过这条链。
 
-用 `sudo nft -t list chains inet` 查看当前生效的集合名和 UTC 生成时间，用 `sudo nft -t list sets inet` 查看集合定义。小内存机器应避免打印整张表或完整规则集，部分旧版 nft 即使用 `-t list table` 也会读入全部元素。
+### 首次加载
+
+1. 在服务器上准备非空的 `/etc/threat-intel-allow.txt`，每行写一个需要保护的 IPv4 地址或网段，包括管理出口和必要的业务对端。支持 `#` 注释。请将白名单保留在本机。
+2. 如果某些业务端口需要接受来自名单地址的连接，可在本机创建 `/etc/threat-intel-ports.txt`。每行先写地址族 `4` 或 `6`，再用空格分隔端口号。例如下面的配置对 IPv4 和 IPv6 的 443 端口生效，另对 IPv4 的 8443 端口生效。
+
+   ```text
+   4 443 8443
+   6 443
+   ```
+
+   端口例外同时适用于 TCP 和 UDP，仅匹配发往本机地址的流量。转发服务填写转换前的入口端口。同一来源访问其他端口时仍会检查名单。例外只跳过本链，其他防火墙规则继续执行。
+3. 运行 `sudo python3 scripts/update_threat_intel.py` 下载并加载合并名单。默认读取 `main`，可用 `--revision` 指定提交。脚本拒绝用较旧的名单覆盖本地缓存。
+
+### 刷新、恢复和检查
+
+- 再次运行同一命令即可刷新。IPv4 单地址和每个 `/31` 的两个地址写入 `hash:ip`，其余 IPv4 网段、IPv6 和本地白名单分别写入 `hash:net`。
+- 版本、规则、集合条数和本地白名单都相符时保留现有集合和计数。需要更新的地址族先按每批 8,000 条建立新集合，再用对应的 restore 命令和 `--noflush` 切换专用链，最后释放旧集合。切换时需要短暂容纳两份集合。下载或构建失败时旧规则继续生效。IPv6 切换失败时会回滚本次已切换的 IPv4 规则。
+- 首次成功后，可在开机或修改本地例外后运行 `sudo python3 scripts/update_threat_intel.py --restore`，直接使用 `/etc/threat-intel.list`，无需联网。停用时用 `--remove` 移除专用链、入口跳转和本脚本保留的集合，保留缓存和本地配置。
+- 用 `sudo ipset list -name` 查看集合名，`sudo ipset list 集合名 -terse` 查看摘要。脚本保留 `ti_addr4_`、`ti_net4_`、`ti_net6_`、`ti_allow4_` 后接 `a` 或 `b` 的集合名。用 `sudo iptables -t mangle -nvxL TI_BLOCKLIST` 查看 IPv4 命中计数，把 `iptables` 换成 `ip6tables` 可查看 IPv6。
+- 从旧版迁移时，先验证两个地址族的规则和本地例外，再移除原有的 `inet threat_intel` 表，并将服务停止命令改为调用新脚本的 `--remove`。两套规则并存时旧表仍可拦截业务端口。
 
 ## 本地生成与测试
 
