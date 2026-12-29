@@ -2,7 +2,7 @@
   "max_ipv4_prefix": 24,
   "max_ipv6_prefix": 48,
   "min_healthy_sources": 4,
-  "min_total_ipv4": 10000,
+  "min_total_ipv4": 500000,
   "protected_ipv4": [
     "1.1.1.1/32",
     "1.0.0.1/32",
@@ -48,6 +48,41 @@
       "name": "feodo_tracker_recommended",
       "url": "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt",
       "description": "Abuse.ch Feodo Tracker botnet C2 IPs"
+    },
+    {
+      "name": "romain_malicious_ip",
+      "urls": [
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-aa.txt",
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ab.txt",
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ac.txt",
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ad.txt",
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ae.txt"
+      ],
+      "description": "Full inbound list, all published 300k parts (trailing parts can be empty)"
+    },
+    {
+      "name": "jamesbrine_portscan",
+      "url": "https://jamesbrine.com.au/csv",
+      "format": "port_scan_csv",
+      "description": "James Brine honeypot CSV, only events labelled port scan"
+    },
+    {
+      "name": "borestad_abuseipdb_7d",
+      "url": "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-7d.ipv4",
+      "description": "Borestad high-confidence AbuseIPDB aggregate, 7 days"
+    },
+    {
+      "name": "openfilters_scanners",
+      "urls": [
+        "https://raw.githubusercontent.com/OpenFilters/internet-scanners/main/cidr/scanners_v4.txt",
+        "https://raw.githubusercontent.com/OpenFilters/internet-scanners/main/cidr/scanners_v6.txt"
+      ],
+      "description": "Published IPv4 and IPv6 ranges of internet measurement projects"
+    },
+    {
+      "name": "ip_db",
+      "url": "https://ip-db.com/datasets/ip-db-blocklist.txt",
+      "description": "IP-DB public blocklist"
     }
   ]
 }

@@ -1,19 +1,19 @@
 {
-  "updated_at": "2026-12-29T07:06:36Z",
-  "healthy_sources": 7,
-  "total_sources": 7,
-  "ipv4_intervals": 44354,
-  "ipv6_intervals": 759,
-  "broadest_ipv4_prefix": 23,
-  "broadest_ipv6_prefix": 48,
+  "updated_at": "2026-12-29T15:07:27Z",
+  "healthy_sources": 12,
+  "total_sources": 12,
+  "ipv4_intervals": 813374,
+  "ipv6_intervals": 6167,
+  "broadest_ipv4_prefix": 21,
+  "broadest_ipv6_prefix": 46,
   "sources": [
     {
       "name": "littlejake_ip_blacklist",
       "url": "https://raw.githubusercontent.com/LittleJake/ip-blacklist/main/all_blacklist.txt",
       "status": "ok",
-      "ipv4_count": 41736,
-      "ipv6_count": 708,
-      "skipped": 2475
+      "ipv4_count": 42723,
+      "ipv6_count": 801,
+      "skipped": 2474
     },
     {
       "name": "stamparm_ipsum_l3",
@@ -35,16 +35,16 @@
       "name": "ustc_blackip",
       "url": "https://blackip.ustc.edu.cn/list.php?txt",
       "status": "ok",
-      "ipv4_count": 12374,
-      "ipv6_count": 162,
+      "ipv4_count": 11849,
+      "ipv6_count": 170,
       "skipped": 2484
     },
     {
       "name": "blocklist_de_ssh",
       "url": "https://lists.blocklist.de/lists/ssh.txt",
       "status": "ok",
-      "ipv4_count": 5624,
-      "ipv6_count": 3,
+      "ipv4_count": 5816,
+      "ipv6_count": 4,
       "skipped": 0
     },
     {
@@ -61,6 +61,55 @@
       "status": "ok",
       "ipv4_count": 1,
       "ipv6_count": 0,
+      "skipped": 0
+    },
+    {
+      "name": "romain_malicious_ip",
+      "urls": [
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-aa.txt",
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ab.txt",
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ac.txt",
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ad.txt",
+        "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ae.txt"
+      ],
+      "status": "ok",
+      "ipv4_count": 954233,
+      "ipv6_count": 0,
+      "skipped": 0
+    },
+    {
+      "name": "jamesbrine_portscan",
+      "url": "https://jamesbrine.com.au/csv",
+      "status": "ok",
+      "ipv4_count": 60110,
+      "ipv6_count": 0,
+      "skipped": 0
+    },
+    {
+      "name": "borestad_abuseipdb_7d",
+      "url": "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-7d.ipv4",
+      "status": "ok",
+      "ipv4_count": 132556,
+      "ipv6_count": 0,
+      "skipped": 0
+    },
+    {
+      "name": "openfilters_scanners",
+      "urls": [
+        "https://raw.githubusercontent.com/OpenFilters/internet-scanners/main/cidr/scanners_v4.txt",
+        "https://raw.githubusercontent.com/OpenFilters/internet-scanners/main/cidr/scanners_v6.txt"
+      ],
+      "status": "ok",
+      "ipv4_count": 26179,
+      "ipv6_count": 5453,
+      "skipped": 29
+    },
+    {
+      "name": "ip_db",
+      "url": "https://ip-db.com/datasets/ip-db-blocklist.txt",
+      "status": "ok",
+      "ipv4_count": 44534,
+      "ipv6_count": 23,
       "skipped": 0
     }
   ]
