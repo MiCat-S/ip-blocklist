@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-28T22:28:05Z",
+  "updated_at": "2026-12-29T07:06:36Z",
   "healthy_sources": 7,
   "total_sources": 7,
-  "ipv4_intervals": 45145,
-  "ipv6_intervals": 736,
+  "ipv4_intervals": 44354,
+  "ipv6_intervals": 759,
   "broadest_ipv4_prefix": 23,
   "broadest_ipv6_prefix": 48,
   "sources": [
@@ -11,15 +11,15 @@
       "name": "littlejake_ip_blacklist",
       "url": "https://raw.githubusercontent.com/LittleJake/ip-blacklist/main/all_blacklist.txt",
       "status": "ok",
-      "ipv4_count": 41183,
-      "ipv6_count": 732,
-      "skipped": 2474
+      "ipv4_count": 41736,
+      "ipv6_count": 708,
+      "skipped": 2475
     },
     {
       "name": "stamparm_ipsum_l3",
       "url": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt",
       "status": "ok",
-      "ipv4_count": 21570,
+      "ipv4_count": 20791,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -35,16 +35,16 @@
       "name": "ustc_blackip",
       "url": "https://blackip.ustc.edu.cn/list.php?txt",
       "status": "ok",
-      "ipv4_count": 12246,
-      "ipv6_count": 115,
+      "ipv4_count": 12374,
+      "ipv6_count": 162,
       "skipped": 2484
     },
     {
       "name": "blocklist_de_ssh",
       "url": "https://lists.blocklist.de/lists/ssh.txt",
       "status": "ok",
-      "ipv4_count": 5618,
-      "ipv6_count": 11,
+      "ipv4_count": 5624,
+      "ipv6_count": 3,
       "skipped": 0
     },
     {
