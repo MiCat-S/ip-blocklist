@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-30T06:25:55Z",
+  "updated_at": "2026-12-30T19:32:26Z",
   "healthy_sources": 12,
   "total_sources": 12,
-  "ipv4_intervals": 814033,
-  "ipv6_intervals": 6491,
+  "ipv4_intervals": 818477,
+  "ipv6_intervals": 6549,
   "broadest_ipv4_prefix": 21,
   "broadest_ipv6_prefix": 46,
   "sources": [
@@ -11,9 +11,9 @@
       "name": "littlejake_ip_blacklist",
       "url": "https://raw.githubusercontent.com/LittleJake/ip-blacklist/main/all_blacklist.txt",
       "status": "ok",
-      "ipv4_count": 42114,
-      "ipv6_count": 1091,
-      "skipped": 2474
+      "ipv4_count": 42803,
+      "ipv6_count": 1173,
+      "skipped": 2475
     },
     {
       "name": "stamparm_ipsum_l3",
@@ -35,16 +35,16 @@
       "name": "ustc_blackip",
       "url": "https://blackip.ustc.edu.cn/list.php?txt",
       "status": "ok",
-      "ipv4_count": 11826,
-      "ipv6_count": 465,
-      "skipped": 2484
+      "ipv4_count": 11318,
+      "ipv6_count": 467,
+      "skipped": 2485
     },
     {
       "name": "blocklist_de_ssh",
       "url": "https://lists.blocklist.de/lists/ssh.txt",
       "status": "ok",
-      "ipv4_count": 5645,
-      "ipv6_count": 3,
+      "ipv4_count": 5341,
+      "ipv6_count": 8,
       "skipped": 0
     },
     {
@@ -73,7 +73,7 @@
         "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ae.txt"
       ],
       "status": "ok",
-      "ipv4_count": 957449,
+      "ipv4_count": 960216,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -81,7 +81,7 @@
       "name": "jamesbrine_portscan",
       "url": "https://jamesbrine.com.au/csv",
       "status": "ok",
-      "ipv4_count": 56937,
+      "ipv4_count": 60734,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -89,7 +89,7 @@
       "name": "borestad_abuseipdb_7d",
       "url": "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-7d.ipv4",
       "status": "ok",
-      "ipv4_count": 130686,
+      "ipv4_count": 133046,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -108,8 +108,8 @@
       "name": "ip_db",
       "url": "https://ip-db.com/datasets/ip-db-blocklist.txt",
       "status": "ok",
-      "ipv4_count": 46065,
-      "ipv6_count": 24,
+      "ipv4_count": 45337,
+      "ipv6_count": 23,
       "skipped": 0
     }
   ]
