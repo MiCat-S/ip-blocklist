@@ -38,6 +38,60 @@ class AggregationTests(unittest.TestCase):
 
 
 class LoaderTests(unittest.TestCase):
+    def test_mirror_reuses_matching_release_and_still_refreshes_asn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache, policy = Path(tmp) / "list", Path(tmp) / "asn.json"
+            stamp = "2026-12-29T15:00:00Z"
+            cache.write_text(f"# list\n# Updated: {stamp}\n")
+            policy.write_text(json.dumps({"asn": 64500, "prefixes": {
+                "ipv4": ["1.2.3.0/24"], "ipv6": ["2606:4700::/48"]}}))
+            stats = {"updated_at": stamp, "ipv4_intervals": 10000, "ipv6_intervals": 1}
+            snapshot = loader.Snapshot(stamp, array("I"), [], ["2606:4700::/48"], 10000)
+            base = "https://gh-proxy.com/" + loader.BASE
+            with patch.object(loader, "BASE", base), patch.object(loader, "CACHE", cache), \
+                 patch.object(loader, "ASN_FILE", policy), patch.object(loader.os, "umask"), \
+                 patch.object(loader, "local_config", return_value=(["127.0.0.0/8"], {4: [], 6: []})), \
+                 patch.object(loader.subprocess, "check_output", return_value=json.dumps(stats)) as get, \
+                 patch.object(loader.subprocess, "run") as download, \
+                 patch.object(loader, "read_snapshot", return_value=snapshot) as read, \
+                 patch.object(loader, "fetch_origin", return_value=loader.read_origin(policy)) as routes, \
+                 patch.object(loader, "apply", return_value="unchanged") as apply, \
+                 patch.object(loader, "open", return_value=(Path(tmp) / "lock").open("w"), create=True), \
+                 patch("sys.argv", ["loader"]):
+                loader.main()
+            self.assertEqual(get.call_args.args[0][-1], base + "/main/dist/stats.json")
+            read.assert_called_once_with(cache)
+            download.assert_not_called()
+            routes.assert_called_once()
+            self.assertEqual(apply.call_args.args[0].origin, loader.read_origin(policy))
+
+    def test_mirror_downloads_changed_or_unverified_releases_and_rejects_older_lists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache, dest = Path(tmp) / "list", Path(tmp) / "new"
+            stamp = "2026-12-29T15:00:00Z"
+            cache.write_text(f"# list\n# Updated: {stamp}\n")
+            snapshot = loader.Snapshot(stamp, array("I"), [], [], 10000)
+            with patch.object(loader, "BASE", "https://gh-proxy.com/" + loader.BASE), \
+                 patch.object(loader, "CACHE", cache), patch.object(loader, "read_snapshot", return_value=snapshot), \
+                 patch.object(loader.subprocess, "check_output") as get, patch.object(loader.subprocess, "run") as download:
+                for body in ({"updated_at": stamp, "ipv4_intervals": 10001, "ipv6_intervals": 0},
+                             {"updated_at": "2026-12-30T15:00:00Z"}):
+                    get.return_value = json.dumps(body)
+                    loader.fetch_public("main", dest)
+                    download.assert_called_once()
+                    download.reset_mock()
+                get.side_effect = subprocess.CalledProcessError(28, "curl")
+                with patch("sys.stderr") as err:
+                    loader.fetch_public("main", dest)
+                    err.write.assert_called()
+                download.assert_called_once()
+                get.reset_mock()
+                snapshot.updated = "2026-12-28T15:00:00Z"
+                with self.assertRaisesRegex(ValueError, "stale feed"):
+                    loader.fetch_public("pinned", dest)
+                get.assert_not_called()
+                self.assertIn(loader.BASE + "/pinned/dist/blocklist-all.txt", download.call_args.args[0])
+
     def test_origin_uses_configured_github_mirror_and_rejects_wrong_network(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "origin.json"

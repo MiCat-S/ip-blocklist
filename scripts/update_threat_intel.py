@@ -10,6 +10,7 @@ import re
 import shlex
 import socket
 import subprocess
+import sys
 import tempfile
 from array import array
 from dataclasses import dataclass
@@ -306,6 +307,39 @@ def remove():
             run("ipset", "destroy", name)
 
 
+def fetch_public(revision, destination):
+    previous = ""
+    if CACHE.exists():
+        with CACHE.open(encoding="ascii") as cached:
+            cached.readline()
+            previous = cached.readline().strip().removeprefix("# Updated: ")
+        # The producer publishes stats and the dual-stack list in one commit.
+        # A slow mirror should not delay an ASN refresh for an unchanged list.
+        if revision == "main" and BASE.startswith("https://gh-proxy.com/"):
+            try:
+                stats = json.loads(subprocess.check_output([
+                    "curl", "-fsSL", "--connect-timeout", "10", "--max-time", "30",
+                    f"{BASE}/main/dist/stats.json"
+                ]))
+                if stats["updated_at"] == previous:
+                    snapshot = read_snapshot(CACHE)
+                    counts = stats["ipv4_intervals"], stats["ipv6_intervals"]
+                    if counts == (snapshot.v4_count, len(snapshot.ipv6)):
+                        print(f"Mirror release {previous} matches validated public cache")
+                        return snapshot
+            except (subprocess.CalledProcessError, KeyError, TypeError, ValueError) as exc:
+                print(f"Mirror version check failed, downloading full list: {exc}", file=sys.stderr)
+
+    subprocess.run([
+        "curl", "-fsSL", "--compressed", "--connect-timeout", "15", "--max-time", "180",
+        "--retry", "2", f"{BASE}/{revision}/dist/blocklist-all.txt", "-o", str(destination)
+    ], check=True)
+    snapshot = read_snapshot(destination)
+    if snapshot.updated < previous:
+        raise ValueError(f"stale feed {snapshot.updated}, keeping {previous}")
+    return snapshot
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -328,17 +362,7 @@ def main():
         else:
             with tempfile.TemporaryDirectory(dir=CACHE.parent) as tmp:
                 source = Path(tmp) / "blocklist.txt"
-                subprocess.run([
-                    "curl", "-fsSL", "--compressed", "--connect-timeout", "15", "--max-time", "180",
-                    "--retry", "2", f"{BASE}/{args.revision}/dist/blocklist-all.txt", "-o", str(source)
-                ], check=True)
-                snapshot = read_snapshot(source)
-                if CACHE.exists():
-                    with CACHE.open(encoding="ascii") as cached:
-                        cached.readline()
-                        previous = cached.readline().strip().removeprefix("# Updated: ")
-                    if snapshot.updated < previous:
-                        raise ValueError(f"stale feed {snapshot.updated}, keeping {previous}")
+                snapshot = fetch_public(args.revision, source)
                 origin_error = None
                 if origin:
                     next_origin = Path(tmp) / "asn.json"
@@ -349,7 +373,8 @@ def main():
                         snapshot.origin = origin
                         origin_error = exc
                 action = apply(snapshot, allow, ports)
-                source.replace(CACHE)
+                if source.exists():
+                    source.replace(CACHE)
                 if origin_error:
                     raise RuntimeError(f"public feed applied, kept cached AS{origin.number}: {origin_error}") from origin_error
                 if origin and snapshot.origin != origin:
