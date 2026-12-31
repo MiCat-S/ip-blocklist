@@ -49,12 +49,20 @@ GitHub Actions 每 6 小时尝试聚合 12 个公开来源。输出按 IP 地址
    端口例外同时适用于 TCP 和 UDP，仅匹配发往本机地址的流量。转发服务填写转换前的入口端口。同一来源访问其他端口时仍会检查名单。例外只跳过本链，其他防火墙规则继续执行。
 3. 运行 `sudo python3 scripts/update_threat_intel.py` 下载并加载合并名单。默认读取 `main`，可用 `--revision` 指定提交。脚本拒绝用较旧的名单覆盖本地缓存。
 
+### 按来源 ASN 拦截（可选）
+
+如需在本机额外拦截一个双栈网络，可从 [IPverse](https://github.com/ipverse/as-ip-blocks) 的 `as/<ASN 数字>/aggregated.json` 取得该网络的 IPv4 和 IPv6 前缀。先核对文件中的 `asn`、管理出口和业务入口，再将文件保存为仅 root 可写的 `/etc/threat-intel-asn.json`。首次加载过公开名单后，执行 `sudo python3 scripts/update_threat_intel.py --restore` 即可应用。没有该文件时，脚本只加载公开名单。
+
+这项策略覆盖该 ASN 公告网段内的所有来源，可能影响正常用户。回包、指定的本机业务端口和 IPv4 白名单优先。ASN 拦截使用独立的 `ti_asn4_` 和 `ti_asn6_` 集合，规则上标有 ASN，可单独查看命中包数。本机选择不会写入仓库的公开名单。
+
+联网刷新时，脚本通过与主名单相同的 GitHub 访问路径查询 IPverse，核对 ASN 和两个地址族，成功应用后才替换本机缓存。若网段下载或校验失败，保留已有 ASN 规则，继续应用校验通过的公开名单并报告错误。`--restore` 始终从本机恢复。取消该策略时，将 ASN 文件移出上述位置，再运行 `--restore`。
+
 ### 刷新、恢复和检查
 
 - 再次运行同一命令即可刷新。IPv4 单地址和每个 `/31` 的两个地址写入 `hash:ip`，其余 IPv4 网段、IPv6 和本地白名单分别写入 `hash:net`。
-- 版本、规则、集合条数和本地白名单都相符时保留现有集合和计数。需要更新的地址族先按每批 8,000 条建立新集合，再用对应的 restore 命令和 `--noflush` 切换专用链，最后释放旧集合。切换时需要短暂容纳两份集合。下载或构建失败时旧规则继续生效。IPv6 切换失败时会回滚本次已切换的 IPv4 规则。
+- 版本、规则、集合条数、本地白名单和已配置的 ASN 网段都相符时保留现有集合和计数。需要更新的地址族先按每批 8,000 条建立新集合，再用对应的 restore 命令和 `--noflush` 切换专用链，最后释放旧集合。切换时需要短暂容纳两份集合。主名单下载或构建失败时旧规则继续生效。IPv6 切换失败时会回滚本次已切换的 IPv4 规则。
 - 首次成功后，可在开机或修改本地例外后运行 `sudo python3 scripts/update_threat_intel.py --restore`，直接使用 `/etc/threat-intel.list`，无需联网。停用时用 `--remove` 移除专用链、入口跳转和本脚本保留的集合，保留缓存和本地配置。
-- 用 `sudo ipset list -name` 查看集合名，`sudo ipset list 集合名 -terse` 查看摘要。脚本保留 `ti_addr4_`、`ti_net4_`、`ti_net6_`、`ti_allow4_` 后接 `a` 或 `b` 的集合名。用 `sudo iptables -t mangle -nvxL TI_BLOCKLIST` 查看 IPv4 命中计数，把 `iptables` 换成 `ip6tables` 可查看 IPv6。
+- 用 `sudo ipset list -name` 查看集合名，`sudo ipset list 集合名 -terse` 查看摘要。脚本保留 `ti_addr4_`、`ti_net4_`、`ti_net6_`、`ti_allow4_`、`ti_asn4_`、`ti_asn6_` 后接 `a` 或 `b` 的集合名。用 `sudo iptables -t mangle -nvxL TI_BLOCKLIST` 查看 IPv4 命中计数，把 `iptables` 换成 `ip6tables` 可查看 IPv6。
 - 从旧版迁移时，先验证两个地址族的规则和本地例外，再移除原有的 `inet threat_intel` 表，并将服务停止命令改为调用新脚本的 `--remove`。两套规则并存时旧表仍可拦截业务端口。
 
 ## 本地生成与测试

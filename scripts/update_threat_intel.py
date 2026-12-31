@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import ipaddress
+import json
 import os
 import re
 import shlex
@@ -18,10 +19,51 @@ BASE = "https://raw.githubusercontent.com/MiCat-S/ip-blocklist"
 CACHE = Path("/etc/threat-intel.list")
 ALLOW = Path("/etc/threat-intel-allow.txt")
 PORTS = Path("/etc/threat-intel-ports.txt")
+ASN_FILE = Path("/etc/threat-intel-asn.json")
 CHAIN = "TI_BLOCKLIST"
+OWNED_SET = re.compile(r"ti_(?:allow4|addr4|net[46]|asn[46])_[ab]")
 TOOLS = {4: "iptables", 6: "ip6tables"}
 BATCH = 8000
 HOST_CAPACITY = 1_500_000
+
+
+@dataclass
+class Origin:
+    number: int
+    prefixes: dict[int, list[str]]
+
+
+def read_origin(path):
+    """Read a locally selected dual-stack network in IPverse's aggregated format."""
+    doc = json.loads(path.read_text())
+    number = doc["asn"]
+    if type(number) is not int or not 0 < number < 2**32:
+        raise ValueError("invalid origin ASN")
+    prefixes = {}
+    for family in TOOLS:
+        values = doc["prefixes"][f"ipv{family}"]
+        if not isinstance(values, list) or not values:
+            raise ValueError(f"missing IPv{family} routes for AS{number}")
+        nets = set()
+        for value in values:
+            net = ipaddress.ip_network(value)
+            if net.version != family or not net.is_global or net.is_multicast or net.prefixlen == 0:
+                raise ValueError(f"invalid IPv{family} route for AS{number}: {value}")
+            nets.add(str(net))
+        prefixes[family] = sorted(nets)
+    return Origin(number, prefixes)
+
+
+def fetch_origin(number, path):
+    # Use the same raw GitHub endpoint (including a configured mirror) as the main feed.
+    github = BASE.rsplit("/", 2)[0]
+    url = f"{github}/ipverse/as-ip-blocks/master/as/{number}/aggregated.json"
+    subprocess.run(["curl", "-fsSL", "--connect-timeout", "10", "--max-time", "35",
+                    url, "-o", str(path)], check=True)
+    origin = read_origin(path)
+    if origin.number != number:
+        raise ValueError(f"expected AS{number}, got AS{origin.number}")
+    return origin
 
 
 @dataclass
@@ -31,6 +73,7 @@ class Snapshot:
     ranges: list[str]
     ipv6: list[str]
     v4_count: int
+    origin: Origin | None = None
 
 
 def read_snapshot(path):
@@ -123,7 +166,7 @@ def load_set(name, values, kind, family, buckets, capacity):
         raise RuntimeError(f"incomplete ipset {name}")
 
 
-def rules(family, slot, updated, ports):
+def rules(family, slot, updated, ports, origin=None):
     # mangle PREROUTING follows conntrack but precedes DNAT. Exempt only
     # the published local destination ports, never the client's other traffic.
     prefix = f"-A {CHAIN} "
@@ -135,6 +178,10 @@ def rules(family, slot, updated, ports):
                          f"-m multiport --dports {group} -j RETURN")
     if family == 4:
         lines.append(prefix + f"-m set --match-set ti_allow4_{slot} src -j RETURN")
+    if origin:
+        lines.append(prefix + f"-m set --match-set ti_asn{family}_{slot} src "
+                     f"-m comment --comment AS{origin.number} -j DROP")
+    if family == 4:
         lines.append(prefix + f"-m set --match-set ti_addr4_{slot} src -j DROP")
     lines.append(prefix + f"-m set --match-set ti_net{family}_{slot} src -j DROP")
     return lines
@@ -179,27 +226,32 @@ def switch(family, before, after):
 
 
 def datasets(snapshot, allow):
-    return {
+    data = {
         4: {"allow4": (allow, "hash:net", "inet", 64, 4096),
             "addr4": (snapshot.hosts, "hash:ip", "inet", 1048576, HOST_CAPACITY),
             "net4": (snapshot.ranges, "hash:net", "inet", 16384, 65536)},
         6: {"net6": (snapshot.ipv6, "hash:net", "inet6", 8192, 65536)},
     }
+    if snapshot.origin:
+        for family, nets in snapshot.origin.prefixes.items():
+            data[family][f"asn{family}"] = (nets, "hash:net", "inet" if family == 4 else "inet6",
+                                           256, 4096)
+    return data
 
 
 def matches(chain, family, snapshot, sets, ports, names):
     if not chain.linked:
         return False
-    desired = rules(family, chain.slot, snapshot.updated, ports)
+    desired = rules(family, chain.slot, snapshot.updated, ports, snapshot.origin)
     if list(map(shlex.split, chain.lines)) != list(map(shlex.split, desired)):
         return False
     for key, (values, *_) in sets.items():
         name = f"ti_{key}_{chain.slot}"
         if name not in names or entries(name) != len(values):
             return False
-        if key == "allow4":
+        if key == "allow4" or key.startswith("asn"):
             saved = run("ipset", "save", name).splitlines()
-            if sorted(str(ipaddress.IPv4Network(x.split()[2])) for x in saved if x.startswith("add ")) != values:
+            if sorted(str(ipaddress.ip_network(x.split()[2])) for x in saved if x.startswith("add ")) != values:
                 return False
     return True
 
@@ -225,7 +277,8 @@ def apply(snapshot, allow, ports):
                     run("ipset", "destroy", name)
                 staged.append(name)
                 load_set(name, *spec)
-            pending[family] = Chain(slot, rules(family, slot, snapshot.updated, ports[family]), True)
+            lines = rules(family, slot, snapshot.updated, ports[family], snapshot.origin)
+            pending[family] = Chain(slot, lines, True)
         for family, new in pending.items():
             switch(family, old[family], new)
             activated.append(family)
@@ -237,10 +290,11 @@ def apply(snapshot, allow, ports):
             if name in present:
                 run("ipset", "destroy", name)
         raise
+    # The old generation may have a different set of lookups when an ASN is added or removed.
     for family in activated:
-        if old[family].slot:
-            for key in data[family]:
-                run("ipset", "destroy", f"ti_{key}_{old[family].slot}")
+        for name in names:
+            if name.endswith(f"{family}_{old[family].slot}") and OWNED_SET.fullmatch(name):
+                run("ipset", "destroy", name)
     return "replaced" if activated else "unchanged"
 
 
@@ -248,7 +302,7 @@ def remove():
     for family in TOOLS:
         switch(family, current_chain(family), Chain("", [], False))
     for name in run("ipset", "list", "-name").splitlines():
-        if re.fullmatch(r"ti_(allow4|addr4|net4|net6)_[ab]", name):
+        if OWNED_SET.fullmatch(name):
             run("ipset", "destroy", name)
 
 
@@ -266,8 +320,10 @@ def main():
             remove()
             return
         allow, ports = local_config()
+        origin = read_origin(ASN_FILE) if ASN_FILE.exists() else None
         if args.restore:
             snapshot = read_snapshot(CACHE)
+            snapshot.origin = origin
             action = apply(snapshot, allow, ports)
         else:
             with tempfile.TemporaryDirectory(dir=CACHE.parent) as tmp:
@@ -283,11 +339,25 @@ def main():
                         previous = cached.readline().strip().removeprefix("# Updated: ")
                     if snapshot.updated < previous:
                         raise ValueError(f"stale feed {snapshot.updated}, keeping {previous}")
+                origin_error = None
+                if origin:
+                    next_origin = Path(tmp) / "asn.json"
+                    try:
+                        snapshot.origin = fetch_origin(origin.number, next_origin)
+                    except (subprocess.CalledProcessError, KeyError, TypeError, ValueError) as exc:
+                        # An independent route source failure must not stop the public feed.
+                        snapshot.origin = origin
+                        origin_error = exc
                 action = apply(snapshot, allow, ports)
                 source.replace(CACHE)
+                if origin_error:
+                    raise RuntimeError(f"public feed applied, kept cached AS{origin.number}: {origin_error}") from origin_error
+                if origin and snapshot.origin != origin:
+                    next_origin.replace(ASN_FILE)
+        policy = f" AS{origin.number}" if origin else ""
         print(f"OK: {snapshot.updated} {action} v4={snapshot.v4_count} v6={len(snapshot.ipv6)} "
               f"hosts={len(snapshot.hosts)} ranges={len(snapshot.ranges)} allow={len(allow)} "
-              f"ports4={len(ports[4])} ports6={len(ports[6])}")
+              f"ports4={len(ports[4])} ports6={len(ports[6])}{policy}")
 
 
 if __name__ == "__main__":

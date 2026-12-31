@@ -1,4 +1,6 @@
 import ipaddress
+import json
+import subprocess
 import tempfile
 import unittest
 from array import array
@@ -36,6 +38,64 @@ class AggregationTests(unittest.TestCase):
 
 
 class LoaderTests(unittest.TestCase):
+    def test_origin_uses_configured_github_mirror_and_rejects_wrong_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "origin.json"
+            doc = {"asn": 64500, "prefixes": {"ipv4": ["1.2.3.0/24"], "ipv6": ["2606:4700::/48"]}}
+            path.write_text(json.dumps(doc))
+            with patch.object(loader, "BASE", "https://mirror.test/" + loader.BASE), \
+                 patch.object(loader.subprocess, "run") as fetch:
+                origin = loader.fetch_origin(64500, path)
+                url = "https://mirror.test/https://raw.githubusercontent.com/ipverse/as-ip-blocks/master/as/64500/aggregated.json"
+                self.assertIn(url, fetch.call_args.args[0])
+                self.assertEqual(origin.prefixes, {4: ["1.2.3.0/24"], 6: ["2606:4700::/48"]})
+                with self.assertRaisesRegex(ValueError, "expected AS"):
+                    loader.fetch_origin(64501, path)
+            for invalid in ([], ["::/0"], ["1.2.3.0/24"], ["fc00::/7"]):
+                doc["prefixes"]["ipv6"] = invalid
+                path.write_text(json.dumps(doc))
+                with self.assertRaises(ValueError):
+                    loader.read_origin(path)
+
+    def test_origin_is_after_exceptions_and_rechecks_same_length_routes(self):
+        origin = loader.Origin(64500, {4: ["1.2.3.0/24"], 6: ["2606:4700::/48"]})
+        snapshot = loader.Snapshot("2026-12-29T15:00:00Z", array("I"), [], [], 0, origin)
+        lines = loader.rules(4, "a", snapshot.updated, [443], origin)
+        self.assertIn("ti_allow4_a src -j RETURN", lines[3])
+        self.assertIn("ti_asn4_a src -m comment --comment AS64500 -j DROP", lines[4])
+        self.assertIn("ti_addr4_a src -j DROP", lines[5])
+        sets = loader.datasets(snapshot, ["127.0.0.0/8"])[6]
+        names = {"ti_net6_b", "ti_asn6_b"}
+        chain = loader.Chain("b", loader.rules(6, "b", snapshot.updated, [], origin), True)
+        with patch.object(loader, "entries", side_effect=[0, 1, 0, 1]), \
+             patch.object(loader, "run", return_value="add ti_asn6_b 2606:4700::/48"):
+            self.assertTrue(loader.matches(chain, 6, snapshot, sets, [], names))
+            origin.prefixes[6][0] = "2606:4700:1::/48"
+            self.assertFalse(loader.matches(chain, 6, snapshot, sets, [], names))
+
+    def test_optional_origin_failure_keeps_routes_but_refreshes_public_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "blocklist"
+            policy = Path(tmp) / "asn.json"
+            doc = {"asn": 64500, "prefixes": {"ipv4": ["1.2.3.0/24"], "ipv6": ["2606:4700::/48"]}}
+            policy.write_text(json.dumps(doc))
+            snapshot = loader.Snapshot("2026-12-29T15:00:00Z", array("I"), [], [], 0)
+            def download(args, check):
+                Path(args[-1]).write_text("public update")
+            with patch.object(loader, "CACHE", cache), patch.object(loader, "ASN_FILE", policy), \
+                 patch.object(loader, "local_config", return_value=(["127.0.0.0/8"], {4: [], 6: []})), \
+                 patch.object(loader, "read_snapshot", return_value=snapshot), \
+                 patch.object(loader, "fetch_origin", side_effect=subprocess.CalledProcessError(28, "curl")), \
+                 patch.object(loader.subprocess, "run", side_effect=download), \
+                 patch.object(loader, "apply", return_value="replaced") as apply, \
+                 patch.object(loader, "open", return_value=(Path(tmp) / "lock").open("w"), create=True), \
+                 patch("sys.argv", ["loader"]), patch.object(loader.os, "umask"):
+                with self.assertRaisesRegex(RuntimeError, "kept cached AS64500"):
+                    loader.main()
+            self.assertEqual(apply.call_args.args[0].origin, loader.read_origin(policy))
+            self.assertEqual(json.loads(policy.read_text()), doc)
+            self.assertEqual(cache.read_text(), "public update")
+
     def test_packed_hosts_preserve_network_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "list.txt"
