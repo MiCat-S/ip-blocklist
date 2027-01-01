@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-31T19:50:56Z",
+  "updated_at": "2027-01-01T06:54:45Z",
   "healthy_sources": 12,
   "total_sources": 12,
-  "ipv4_intervals": 819560,
-  "ipv6_intervals": 6564,
+  "ipv4_intervals": 816560,
+  "ipv6_intervals": 6241,
   "broadest_ipv4_prefix": 21,
   "broadest_ipv6_prefix": 46,
   "sources": [
@@ -11,15 +11,15 @@
       "name": "littlejake_ip_blacklist",
       "url": "https://raw.githubusercontent.com/LittleJake/ip-blacklist/main/all_blacklist.txt",
       "status": "ok",
-      "ipv4_count": 43306,
-      "ipv6_count": 1182,
-      "skipped": 2475
+      "ipv4_count": 42422,
+      "ipv6_count": 876,
+      "skipped": 2479
     },
     {
       "name": "stamparm_ipsum_l3",
       "url": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt",
       "status": "ok",
-      "ipv4_count": 21241,
+      "ipv4_count": 21533,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -35,23 +35,23 @@
       "name": "ustc_blackip",
       "url": "https://blackip.ustc.edu.cn/list.php?txt",
       "status": "ok",
-      "ipv4_count": 11418,
-      "ipv6_count": 322,
-      "skipped": 2482
+      "ipv4_count": 11458,
+      "ipv6_count": 148,
+      "skipped": 2486
     },
     {
       "name": "blocklist_de_ssh",
       "url": "https://lists.blocklist.de/lists/ssh.txt",
       "status": "ok",
-      "ipv4_count": 4959,
-      "ipv6_count": 37,
+      "ipv4_count": 5101,
+      "ipv6_count": 40,
       "skipped": 0
     },
     {
       "name": "emerging_threats_compromised",
       "url": "https://rules.emergingthreats.net/blockrules/compromised-ips.txt",
       "status": "ok",
-      "ipv4_count": 1859,
+      "ipv4_count": 1972,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -73,7 +73,7 @@
         "https://raw.githubusercontent.com/romainmarcoux/malicious-ip/main/full-300k-ae.txt"
       ],
       "status": "ok",
-      "ipv4_count": 960423,
+      "ipv4_count": 960451,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -81,7 +81,7 @@
       "name": "jamesbrine_portscan",
       "url": "https://jamesbrine.com.au/csv",
       "status": "ok",
-      "ipv4_count": 59404,
+      "ipv4_count": 55290,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -89,7 +89,7 @@
       "name": "borestad_abuseipdb_7d",
       "url": "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-7d.ipv4",
       "status": "ok",
-      "ipv4_count": 133413,
+      "ipv4_count": 131759,
       "ipv6_count": 0,
       "skipped": 0
     },
@@ -108,7 +108,7 @@
       "name": "ip_db",
       "url": "https://ip-db.com/datasets/ip-db-blocklist.txt",
       "status": "ok",
-      "ipv4_count": 45093,
+      "ipv4_count": 44826,
       "ipv6_count": 33,
       "skipped": 0
     }
