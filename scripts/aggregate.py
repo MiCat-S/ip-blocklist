@@ -142,6 +142,22 @@ def main() -> int:
         stats.update(status="ok", ipv4_count=len(v4), ipv6_count=len(v6), skipped=skipped)
         print(f"[OK]   {name:30s} v4={len(v4):7d} v6={len(v6):5d} skipped={skipped}")
 
+    manual_v4, manual_v6 = 0, 0
+    for token in cfg.get("manual_cidrs", []):
+        net = ipaddress.ip_network(token, strict=True)
+        if not net.is_global or net.is_multicast or net.prefixlen == 0:
+            raise ValueError(f"invalid manual CIDR {token}")
+        if net.version == 4:
+            if any(net.overlaps(p) for p in protected):
+                raise ValueError(f"manual CIDR overlaps protected IPv4: {token}")
+            all_v4.add((int(net.network_address), int(net.broadcast_address)))
+            manual_v4 += 1
+        else:
+            all_v6.add(net)
+            manual_v6 += 1
+    if manual_v4 or manual_v6:
+        print(f"[OK]   {'manual_cidrs':30s} v4={manual_v4:7d} v6={manual_v6:5d}")
+
     if ok_count < cfg["min_healthy_sources"]:
         print(f"ERROR: only {ok_count} sources succeeded; aborting.", file=sys.stderr)
         return 1

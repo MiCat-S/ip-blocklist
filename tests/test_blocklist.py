@@ -30,6 +30,39 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(v6, {ipaddress.ip_network("2606:4700::1/128")})
         self.assertEqual(skipped, 3)
 
+    def test_manual_cidrs_survive_aggregation_and_pass_loader(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            cfg_path = root / "sources.json"
+            dist_dir = root / "dist"
+            cfg = {
+                "max_ipv4_prefix": 24, "max_ipv6_prefix": 48,
+                "min_healthy_sources": 1, "min_total_ipv4": 1,
+                "protected_ipv4": ["1.1.1.1/32"],
+                "sources": [{"name": "fake", "url": "https://example.invalid/list"}],
+                "manual_cidrs": ["203.0.113.0/24", "2001:db8:1234::/48"],
+            }
+            cfg["manual_cidrs"] = ["8.8.8.0/24", "2606:4700:4700::/48"]
+            cfg_path.write_text(json.dumps(cfg))
+            fake_v4 = {(i, i) for i in range(0x09090001, 0x09090001 + 30000, 3)}
+            with patch.object(aggregate, "CONFIG_PATH", cfg_path), \
+                 patch.object(aggregate, "DIST_DIR", dist_dir), \
+                 patch.object(aggregate, "read_source", return_value=(fake_v4, set(), 0)):
+                self.assertEqual(aggregate.main(), 0)
+            snap = loader.read_snapshot(dist_dir / "blocklist-all.txt")
+            self.assertIn("8.8.8.0/24", snap.ranges)
+            self.assertIn("2606:4700:4700::/48", snap.ipv6)
+            self.assertEqual(snap.v4_count, 10001)
+
+            # Protected address overlap is rejected loudly.
+            cfg["manual_cidrs"] = ["1.1.1.0/24"]
+            cfg_path.write_text(json.dumps(cfg))
+            with patch.object(aggregate, "CONFIG_PATH", cfg_path), \
+                 patch.object(aggregate, "DIST_DIR", dist_dir), \
+                 patch.object(aggregate, "read_source", return_value=(fake_v4, set(), 0)):
+                with self.assertRaises(ValueError):
+                    aggregate.main()
+
     def test_collapse_is_exact_across_overlaps_and_holes(self):
         nets = [ipaddress.ip_network(x) for x in ["1.2.3.0/30", "1.2.3.1/32", "1.2.3.4/32",
                                                  "1.2.3.6/31", "1.2.3.8/29", "2.3.4.5/32"]]

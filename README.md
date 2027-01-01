@@ -21,7 +21,7 @@ GitHub Actions 每 6 小时尝试聚合 12 个公开来源。输出按 IP 地址
 
 不同来源可能共用上游。名单也包含公开测量项目、共享 IP 和可能已重新分配的地址。应用前请核对管理出口、业务对端和本机地址。James Brine 在[数据说明](https://jamesbrine.com.au/)中注明免费用于非商业用途，商业使用需要事先获得同意。
 
-来源与过滤参数见 [sources.json](sources.json)。可在 GitHub Actions 的仓库 Secrets 中设置 `EXTRA_FEED_URL` 添加一个文本源。订阅链接会隐藏，合并后的地址会公开。
+来源与过滤参数见 [sources.json](sources.json)。可在 GitHub Actions 的仓库 Secrets 中设置 `EXTRA_FEED_URL` 添加一个文本源。订阅链接会隐藏，合并后的地址会公开。`sources.json` 的 `manual_cidrs` 用于固定加入指定的 IPv4/IPv6 网段（当前含 AS134972 的 9 个 IPv4 段与 2 个 IPv6 段），不受上游单条 `/24`、`/48` 最宽前缀限制且每次聚合保留；无效、非公网或与受保护公共 DNS 重叠的条目会报错中止发布。
 
 ## 过滤和发布
 
